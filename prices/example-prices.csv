@@ -1,0 +1,8 @@
+# Copy this file to prices/prices.csv and fill in your list prices.
+# model_pattern matches an exact SKU (case-insensitive, -HW suffix ignored)
+# or a series prefix such as "MS210". Revenue estimate = units x list_price_usd.
+model_pattern,list_price_usd,notes
+MS210-8,349,example
+MS210-8-HW,349,example
+MX84,999,example
+MR33,499,example
