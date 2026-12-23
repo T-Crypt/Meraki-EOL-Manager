@@ -1,73 +1,68 @@
 # Meraki EOL Manager
-Obtain a lifecycle report from all of your Cisco Meraki organizations, detailing how many of your devices have EoL announcements published.
 
-# Table of Contents
+Lifecycle reports for Cisco Meraki estates, built for sales teams: which customer devices have published end-of-life announcements, how urgent each one is, and what the replacement pipeline is worth.
 
-[Introduction](#intro)
+The v1 single-script version lives in `legacy/` and in the git history.
 
-[Prerequisites](#prereq)
+## What it does
 
-[How to use](#howtouse)
+1. **Scans** the Cisco Meraki EOL documentation page (all 21 product tables, ~170 SKUs and series) and caches every fetch in SQLite.
+2. **Inventories** your Meraki organizations through the Dashboard API, with retries and pagination handled.
+3. **Matches** every device model against the EOL data. Exact SKUs and series names both match (a `MS210-8` device matches the `MS210 Series` announcement).
+4. **Buckets urgency** by the End-of-Sale date (End-of-Support as fallback): Past EOL, Act now (under 90 days), Soon (under 180), Planned (under 365), Monitor.
+5. **Estimates pipeline value** from a price list you maintain: units x list price, per customer and across the whole book.
+6. **Reports** as self-contained HTML, PDF (via headless Chromium), CSV and XLSX: one file per customer plus a cross-org rollup.
+7. **Watches** for new or changed EOL announcements so the team hears about them the day Cisco publishes them.
 
-[Results](#results)
+## Install
 
-<a name="intro"></a>
+Requires Python 3.10+ and, for PDF output, a Chromium-based browser.
 
-# Introduction
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"        # add [xlsx] extras for Excel output
+cp .env.example .env           # put your MERAKI_API_KEY in .env
+```
 
-This script allows you to obtain a report of all of the End of Sales and End of Support equipment in your Cisco Meraki Organizations. It will output an HTML document and a PDF document with a table summarizing the organization inventory with:
+The API key needs read access to the organizations you want to scan. Never commit `.env`.
 
-1. Counts of active devices per SKU
-2. Date when the device had its End of Life announcement
-3. End of Sales and End of Support Dates
-4. Links to Upgrade paths for each SKU
+## Usage
 
-<a name="prereq"></a>
+```bash
+meraki-eol orgs                          # list organizations your key can see
+meraki-eol scan --all                    # refresh EOL data + inventory for every org
+meraki-eol scan -o "Acme Corp" -o 12345  # or specific orgs by name or ID
+meraki-eol report --all -f html,pdf,csv,xlsx   # build reports from latest scans
+meraki-eol diff                          # new/changed EOL announcements since last fetch
+meraki-eol watch -i 24                   # poll daily for new announcements (long-running)
+```
 
-## Prerequisites
+Reports land in `./reports` by default (`MERAKI_EOL_OUT` overrides). The cache lives at `~/.local/share/meraki-eol/meraki_eol.db` (`MERAKI_EOL_DB` overrides).
 
-1. Active Cisco Meraki subscriptions in the orgs where the script will be run
-2. API access enabled for these organizations, as well as an API Key with access to them. See how to enable [here](https://documentation.meraki.com/General_Administration/Other_Topics/Cisco_Meraki_Dashboard_API)
-3. A working Python 3.0 environment
-4. Install libraries in `requirements.txt`
+### Automation
 
-<a name="howtouse"></a>
+`watch` is the simplest automation: run it under systemd, cron `@reboot`, or a screen session and it re-checks the EOL page on an interval, logging every new announcement. For scheduled scans, a cron line like:
 
-## How to Use
+```
+0 6 * * 1 /path/to/.venv/bin/meraki-eol scan --all && /path/to/.venv/bin/meraki-eol report --all -f html,pdf
+```
 
-1. Clone repo to your working directory
-2. Edit `config.py` with your API Key in between the quotation marks next to `api_key = `
-3. Run `pip install -r requirements.txt` from your terminal
-4. Run the script `python main.py`
-5. You will be prompted with a list of the organizations your API Key has access to
-6. Enter a single number, or a string of comma separated numbers depending on which orgs you want to obtain lifecycle information for (see examples below)
-7. The script will output a `html_report.html` file and a `Lifecycle Report.pdf` file to your working folder
+produces fresh customer reports every Monday morning.
 
-![image alt text](images/single_org.png)
-Selecting a single organization.
+### Price list
 
-![image alt text](images/multi_org.png)
-Selecting multiple organizations.
+Copy `prices/example-prices.csv` to `prices/prices.csv` and add your list prices. Rows match exact SKUs (case-insensitive, `-HW` suffix ignored) or series prefixes. Without it, reports still work; the revenue column is just empty.
 
-<a name="results"></a>
+## Development
 
-## Results
+```bash
+pytest                # 38 tests, no network needed
+```
 
-Your two output files will contain one table for each of the organizations you obtained lifecycle information for. Each of them will have the following columns:
+The EOL parser is tested against a saved copy of the live documentation page in `tests/fixtures/`.
 
-1. **Product:** SKU that was detected to have an EoS announcement
-2. **Announcement:** Date on which Cisco Meraki published the EoS document
-3. **End-of-Sale Date:** Date after which the equipment will no longer be sold to customers
-4. **End-of-Support Date:** Date after which the equipment will no longer be supported by Cisco Meraki Support
-5. **Upgrade Path:** Link to the End of Sales announcement with suggested replacement SKUs
-6. **Total Units:** Count of total units in use of the specified SKU in the organization. Units not bound to any networks are assumed to not be in use and are not included in this count. Additionally, the table is ordered in descending order by this metric.
+## Data sources
 
-![image alt text](images/upgrade.png)
-
-Sample page you navigate to when clicking the Upgrade Path links.
-
-For more information on Meraki support procedures and warranties visit:
-
-1. [Returns, Warranties and End-of-Life Information](https://documentation.meraki.com/General_Administration/Other_Topics/Returns_(RMAs)%2C_Warranties_and_End-of-Life_Information)
-2. [Meraki End-of-Life (EOL) Products and Dates](https://documentation.meraki.com/General_Administration/Other_Topics/Meraki_End-of-Life_(EOL)_Products_and_Dates)
-3. [Meraki Support Overview](https://meraki.cisco.com/meraki-support/overview/)
+- [Meraki End-of-Life (EOL) Products and Dates](https://documentation.meraki.com/General_Administration/Other_Topics/Meraki_End-of-Life_(EOL)_Products_and_Dates)
+- [Meraki Dashboard API](https://developer.cisco.com/meraki/api-v1/)
